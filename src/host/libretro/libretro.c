@@ -352,6 +352,7 @@ static int lisa_power_on(void)
    uint8 iorom = 0xa8;                 /* Lisa 2/5: 400K floppy, parallel ProFile */
    int i;
 
+   buglog = stderr;
    load_pram();
 
    for (i = 0; i < 256; i++) eparity[i] = evenparity((uint8)i);

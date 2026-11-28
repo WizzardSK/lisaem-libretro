@@ -32,6 +32,10 @@ else
    LDFLAGS += -shared -Wl,--version-script=src/host/libretro/link.T -Wl,--no-undefined -Wl,-Bsymbolic
 endif
 
+ifeq ($(LISADEBUG),1)
+   DEFINES += -DDEBUG
+endif
+
 ifeq ($(DEBUG),1)
    CFLAGS += -O0 -g
 else
