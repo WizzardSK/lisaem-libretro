@@ -49,8 +49,18 @@ static int16_t  audiobuf[(SAMPLE_RATE / 50 + 2) * 2];
 
 static char system_dir[4096];
 static char save_dir[4096];
-static char floppy_path[4096];
+static char floppy_path[4096];         /* the disk the next power-on inserts */
 static int  have_floppy;
+
+/* Disk control: the content, or the disks an .m3u lists, each as a working
+ * copy in the save directory; RetroArch's Disc Control swaps them once the
+ * Lisa has ejected the one in the drive (it has no eject button of its own). */
+extern DC42ImageType Floppy_u;         /* floppy.c: the Lisa 2's drive */
+
+#define MAX_DISKS 32
+static char disk_paths[MAX_DISKS][4096];
+static unsigned disk_count, disk_index;
+static int  floppy_in;                 /* a disk is in the drive */
 
 static int  lisa_on;                  /* powered and running */
 static int  reboot_pending;           /* the 68000 code asked for a reboot */
@@ -164,7 +174,7 @@ void contrastchange(void)              { }
 void LisaScreenRefresh(void)           { }
 void LisaRedrawPixels(void)            { }
 void force_refresh(void)               { }
-void eject_floppy_animation(void)      { }
+void eject_floppy_animation(void)      { floppy_in = 0; }
 void floppy_motor_sounds(int track)    { (void)track; }
 void on_lisa_exit(void)                { }
 void rename_rompath(char *rompath)     { (void)rompath; }
@@ -349,7 +359,7 @@ static int find_rom(char *out, size_t n)
    return -1;
 }
 
-static int lisa_power_on(void)
+static int lisa_power_on(int with_floppy)
 {
    char rom[4096], prof[4096];
    uint8 iorom = 0xa8;                 /* Lisa 2/5: 400K floppy, parallel ProFile */
@@ -465,16 +475,32 @@ static int lisa_power_on(void)
    contrast = 0;
    presspowerswitch();
 
-   /* the floppy goes in while the boot ROM runs, see retro_run */
-   floppy_pending = have_floppy;
+   /* the floppy goes in while the boot ROM runs, see retro_run; a reboot
+      of the Lisa's own ejects it, as LisaEm does */
+   floppy_pending = with_floppy && have_floppy;
+   floppy_in = 0;
    lisa_on = 1;
    frame_target = cpu68k_clocks;
    return 0;
 }
 
+static void lisa_shutdown(void);
+
+/* the Lisa restarted itself: power on again, the floppy ejected */
+static void lisa_reboot(void)
+{
+   save_pram();
+   profile_unmount();
+   unvars();
+   dc42_close_image(&Floppy_u);
+   lisa_power_on(0);
+}
+
 static void lisa_shutdown(void)
 {
    if (lisa_on) { save_pram(); profile_unmount(); }
+   dc42_close_image(&Floppy_u);
+   floppy_in = 0;
    lisa_on = 0;
    unvars();
 }
@@ -699,7 +725,7 @@ void retro_get_system_info(struct retro_system_info *info)
    memset(info, 0, sizeof(*info));
    info->library_name     = "LisaEm";
    info->library_version  = "1.2.7";
-   info->valid_extensions = "dc42|image|dc|img|dsk";
+   info->valid_extensions = "dc42|image|dc|img|dsk|m3u";
    info->need_fullpath    = true;
    info->block_extract    = false;
 }
@@ -745,26 +771,150 @@ void retro_deinit(void)
    if (lisaram) { free(lisaram); lisaram = NULL; }
 }
 
+/* the Lisa writes to its floppies: each disk is used as a working copy in the
+   save directory, so the original stays as it is (and read-only content still
+   boots) */
+static void add_disk(const char *path)
+{
+   const char *base = strrchr(path, '/');
+   const char *b2 = strrchr(path, '\\');
+   char *out;
+   if (disk_count >= MAX_DISKS) return;
+   if (b2 > base) base = b2;
+   base = base ? base + 1 : path;
+   out = disk_paths[disk_count];
+   join_path(out, 4096, save_dir, base);
+   if (!file_exists(out) && copy_file(path, out)) snprintf(out, 4096, "%s", path);
+   disk_count++;
+}
+
+static void read_m3u(const char *m3u)
+{
+   char dir[4096], line[4096], full[8192];
+   const char *sl = strrchr(m3u, '/'), *s2 = strrchr(m3u, '\\');
+   FILE *f = fopen(m3u, "r");
+   if (s2 > sl) sl = s2;
+   snprintf(dir, sizeof(dir), "%.*s", sl ? (int)(sl - m3u) : 0, m3u);
+   if (!f) return;
+   while (fgets(line, sizeof(line), f))
+   {
+      char *e = line + strlen(line);
+      while (e > line && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) *--e = 0;
+      if (!line[0] || line[0] == '#') continue;
+      if (line[0] == '/' || line[0] == '\\' || (line[1] == ':' && line[0])) snprintf(full, sizeof(full), "%s", line);
+      else if (dir[0]) snprintf(full, sizeof(full), "%s%c%s", dir, PATH_SEP, line);
+      else snprintf(full, sizeof(full), "%s", line);
+      add_disk(full);
+   }
+   fclose(f);
+}
+
+static bool RETRO_CALLCONV set_eject_state(bool ejected)
+{
+   if (ejected) return !floppy_in;          /* only the Lisa ejects a disk */
+   if (floppy_in) return true;
+   if (disk_index >= disk_count || !lisa_on) return false;
+   if (floppy_insert(disk_paths[disk_index])) return false;
+   floppy_in = 1;
+   return true;
+}
+static bool RETRO_CALLCONV get_eject_state(void)              { return !floppy_in; }
+static unsigned RETRO_CALLCONV get_image_index(void)          { return disk_index; }
+static unsigned RETRO_CALLCONV get_num_images(void)           { return disk_count; }
+static bool RETRO_CALLCONV set_image_index(unsigned i)
+{
+   if (floppy_in) return false;
+   if (i > disk_count) return false;
+   disk_index = i;
+   return true;
+}
+static bool RETRO_CALLCONV replace_image_index(unsigned i, const struct retro_game_info *info)
+{
+   if (i >= disk_count) return false;
+   if (!info || !info->path)
+   {
+      memmove(disk_paths[i], disk_paths[i + 1], (disk_count - i - 1) * sizeof(disk_paths[0]));
+      disk_count--;
+      if (disk_index > i || disk_index >= disk_count) disk_index = disk_index ? disk_index - 1 : 0;
+      return true;
+   }
+   {
+      unsigned keep = disk_count;
+      disk_count = i;
+      add_disk(info->path);
+      disk_count = keep;
+   }
+   return true;
+}
+static bool RETRO_CALLCONV add_image_index(void)
+{
+   if (disk_count >= MAX_DISKS) return false;
+   disk_paths[disk_count++][0] = 0;
+   return true;
+}
+static bool RETRO_CALLCONV set_initial_image(unsigned i, const char *path)
+{
+   (void)path;
+   if (i < disk_count) disk_index = i;
+   return true;
+}
+static bool RETRO_CALLCONV get_image_path(unsigned i, char *path, size_t len)
+{
+   if (i >= disk_count || !disk_paths[i][0]) return false;
+   snprintf(path, len, "%s", disk_paths[i]);
+   return true;
+}
+static bool RETRO_CALLCONV get_image_label(unsigned i, char *label, size_t len)
+{
+   const char *b, *b2;
+   if (i >= disk_count || !disk_paths[i][0]) return false;
+   b = strrchr(disk_paths[i], '/'); b2 = strrchr(disk_paths[i], '\\');
+   if (b2 > b) b = b2;
+   snprintf(label, len, "%s", b ? b + 1 : disk_paths[i]);
+   return true;
+}
+
+static void set_disk_control(void)
+{
+   static struct retro_disk_control_ext_callback ext = {
+      set_eject_state, get_eject_state, get_image_index, set_image_index, get_num_images,
+      replace_image_index, add_image_index, set_initial_image, get_image_path, get_image_label
+   };
+   static struct retro_disk_control_callback cb = {
+      set_eject_state, get_eject_state, get_image_index, set_image_index, get_num_images,
+      replace_image_index, add_image_index
+   };
+   unsigned v = 0;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &v) && v >= 1)
+      environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext);
+   else
+      environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &cb);
+}
+
 bool retro_load_game(const struct retro_game_info *game)
 {
    update_variables();
    have_floppy = 0;
 
+   disk_count = 0;
+   disk_index = 0;
    if (game && game->path && game->path[0])
    {
-      /* the Lisa writes to its floppies: work on a copy in the save directory,
-         so the original stays as it is (and read-only content still boots) */
-      const char *base = strrchr(game->path, '/');
-      const char *b2 = strrchr(game->path, '\\');
-      if (b2 > base) base = b2;
-      base = base ? base + 1 : game->path;
-      join_path(floppy_path, sizeof(floppy_path), save_dir, base);
-      if (!file_exists(floppy_path) && copy_file(game->path, floppy_path))
-         snprintf(floppy_path, sizeof(floppy_path), "%s", game->path);
+      size_t l = strlen(game->path);
+      const char *x = game->path + (l > 4 ? l - 4 : l);
+      if (l > 4 && x[0] == '.' && (x[1] | 0x20) == 'm' && x[2] == '3' && (x[3] | 0x20) == 'u') read_m3u(game->path);
+      else add_disk(game->path);
+      if (!disk_count)
+      {
+         show_message("LisaEm: the .m3u lists no disk");
+         return false;
+      }
+      snprintf(floppy_path, sizeof(floppy_path), "%s", disk_paths[0]);
       have_floppy = 1;
    }
+   set_disk_control();
 
-   if (lisa_power_on()) return false;
+   if (lisa_power_on(1)) return false;
    return true;
 }
 
@@ -773,7 +923,8 @@ void retro_unload_game(void) { lisa_shutdown(); }
 void retro_reset(void)
 {
    lisa_shutdown();
-   lisa_power_on();
+   if (disk_count) snprintf(floppy_path, sizeof(floppy_path), "%s", disk_paths[disk_index]);
+   lisa_power_on(1);
 }
 
 void retro_run(void)
@@ -800,20 +951,14 @@ void retro_run(void)
          {
             if (lisa_ram_safe_getlong(context, 12) & 1)
             {
-               save_pram();
-               profile_unmount();
-               unvars();
-               lisa_power_on();
+               lisa_reboot();
                break;
             }
          }
          if (reboot_pending)
          {
             reboot_pending = 0;
-            save_pram();
-            profile_unmount();
-            unvars();
-            lisa_power_on();
+            lisa_reboot();
             break;
          }
          if (!lisa_on) break;
@@ -832,7 +977,7 @@ void retro_run(void)
          int r = floppy_insert(floppy_path);
          floppy_pending = 0;
          if (r) log_msg(RETRO_LOG_WARN, "floppy_insert(%s) returned %d\n", floppy_path, r);
-         else   apple_2();
+         else { floppy_in = 1; apple_2(); }
       }
    }
 
