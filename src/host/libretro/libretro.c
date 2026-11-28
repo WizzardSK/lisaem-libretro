@@ -189,12 +189,14 @@ void iw_enddocuments(void)                                  { }
 void iw_formfeed(int i)                                     { (void)i; }
 
 void init_telnet_serial_port(int port)                      { (void)port; }
+#ifndef __MSVCRT__  /* z8530.c has these two for Windows */
 int  poll_telnet_serial_read(int port)                      { (void)port; return 0; }
 char read_serial_port_telnetd(unsigned int port)            { (void)port; return 0; }
 void write_serial_port_telnetd(unsigned int port, char c)   { (void)port; (void)c; }
 void init_pty_serial_port(int port)                         { (void)port; }
 int  poll_pty_serial_read(int port)                         { (void)port; return 0; }
 char read_serial_port_pty(int port)                         { (void)port; return 0; }
+#endif
 int  write_serial_port_pty(int port, uint8 data)            { (void)port; (void)data; return 0; }
 void close_pty(int port)                                    { (void)port; }
 void set_port_baud_tty(int port, uint32 baud)               { (void)port; (void)baud; }
