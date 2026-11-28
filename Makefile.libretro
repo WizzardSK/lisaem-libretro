@@ -1,0 +1,96 @@
+# LisaEm libretro core
+#   make -f Makefile.libretro [platform=unix|win|osx|android] [DEBUG=1]
+
+TARGET_NAME := lisaem
+
+ifeq ($(platform),)
+   platform = unix
+   ifeq ($(shell uname -s),)
+      platform = win
+   else ifneq ($(findstring MINGW,$(shell uname -s)),)
+      platform = win
+   else ifneq ($(findstring MSYS,$(shell uname -s)),)
+      platform = win
+   else ifneq ($(findstring Darwin,$(shell uname -s)),)
+      platform = osx
+   endif
+endif
+
+CC ?= gcc
+AR ?= ar
+
+ifeq ($(platform),win)
+   TARGET  := $(TARGET_NAME)_libretro.dll
+   LDFLAGS += -shared -static-libgcc -Wl,--version-script=src/host/libretro/link.T -Wl,--no-undefined
+else ifeq ($(platform),osx)
+   TARGET  := $(TARGET_NAME)_libretro.dylib
+   fpic    := -fPIC
+   LDFLAGS += -dynamiclib
+else
+   TARGET  := $(TARGET_NAME)_libretro.so
+   fpic    := -fPIC
+   LDFLAGS += -shared -Wl,--version-script=src/host/libretro/link.T -Wl,--no-undefined -Wl,-Bsymbolic
+endif
+
+ifeq ($(DEBUG),1)
+   CFLAGS += -O0 -g
+else
+   CFLAGS += -O2
+endif
+
+S := src
+
+# the libretro headers (machine.h, built_by.h) come first, then every
+# include directory the LisaEm build script collects
+INCFLAGS := -I$(S)/host/libretro/include \
+            -I$(S)/include \
+            -I$(S)/lib/libGenerator/include \
+            -I$(S)/lib/libdc42/include \
+            -I$(S)/lisa/keyboard/include
+
+SOURCES_C := \
+   $(S)/host/libretro/libretro.c \
+   $(S)/lisa/io_board/floppy.c \
+   $(S)/storage/profile.c \
+   $(S)/storage/hle.c \
+   $(S)/lisa/motherboard/unvars.c \
+   $(S)/lisa/motherboard/vars.c \
+   $(S)/lisa/motherboard/glue.c \
+   $(S)/lisa/motherboard/fliflo_queue.c \
+   $(S)/lisa/io_board/cops.c \
+   $(S)/lisa/io_board/z8530.c \
+   $(S)/lisa/io_board/via6522.c \
+   $(S)/lisa/cpu_board/irq.c \
+   $(S)/lisa/cpu_board/mmu.c \
+   $(S)/lisa/cpu_board/rom.c \
+   $(S)/lisa/cpu_board/romless.c \
+   $(S)/lisa/cpu_board/memory.c \
+   $(S)/lisa/motherboard/symbols.c \
+   $(S)/lib/libdc42/src/libdc42.c \
+   $(S)/lib/libGenerator/generator/cpu68k.c \
+   $(S)/lib/libGenerator/generator/reg68k.c \
+   $(S)/lib/libGenerator/generator/diss68k.c \
+   $(S)/lib/libGenerator/generator/ui_log.c \
+   $(S)/lib/libGenerator/cpu68k/tab68k.c \
+   $(wildcard $(S)/lib/libGenerator/cpu68k/cpu68k-?.c)
+
+OBJECTS := $(SOURCES_C:.c=.o)
+
+CFLAGS  += $(fpic) $(INCFLAGS) $(DEFINES) -D__LIBRETRO__ -DNOSOUND \
+           -fcommon -fwrapv -fno-strict-aliasing \
+           -Wno-write-strings -Wno-format -Wno-unused -Wno-pointer-sign \
+           -Wno-implicit-function-declaration -Wno-int-conversion \
+           -Wno-incompatible-pointer-types
+
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS)
+	$(CC) -o $@ $(OBJECTS) $(LDFLAGS) -lm
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -f $(OBJECTS) $(TARGET)
+
+.PHONY: all clean

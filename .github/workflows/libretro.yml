@@ -1,0 +1,58 @@
+name: libretro core
+
+on:
+  push:
+    branches: [libretro]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: libretro core (linux-${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make -f Makefile.libretro -j$(nproc)
+      - name: Check
+        run: |
+          ls -l lisaem_libretro.so
+          readelf -d lisaem_libretro.so | grep NEEDED
+          objdump -T lisaem_libretro.so | grep -c ' retro_'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lisaem_libretro-linux-${{ matrix.arch }}
+          path: lisaem_libretro.so
+
+  windows:
+    name: libretro core (windows-x86_64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Build
+        run: make -f Makefile.libretro platform=win -j$(nproc)
+      - name: Check
+        run: |
+          ls -l lisaem_libretro.dll
+          objdump -p lisaem_libretro.dll | grep "DLL Name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lisaem_libretro-windows-x86_64
+          path: lisaem_libretro.dll
