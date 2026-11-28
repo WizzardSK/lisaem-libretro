@@ -53,6 +53,7 @@ static char floppy_path[4096];
 static int  have_floppy;
 
 static int  lisa_on;                  /* powered and running */
+static int  reboot_pending;           /* the 68000 code asked for a reboot */
 static int  frame_count;
 static XTIMER frame_target;
 
@@ -232,6 +233,13 @@ static void load_pram(void)
    if (!f) return;
    if (fread(floppy_ram, 1, 1024, f) != 1024) log_msg(RETRO_LOG_WARN, "short PRAM file\n");
    fclose(f);
+}
+
+/* called from inside reg68k when the Lisa reboots: the machine is set up
+   again after the CPU loop returns */
+void lisa_rebooted(void)
+{
+   reboot_pending = 1;
 }
 
 void lisa_powered_off(void)
@@ -795,6 +803,15 @@ void retro_run(void)
                lisa_power_on();
                break;
             }
+         }
+         if (reboot_pending)
+         {
+            reboot_pending = 0;
+            save_pram();
+            profile_unmount();
+            unvars();
+            lisa_power_on();
+            break;
          }
          if (!lisa_on) break;
          get_next_timer_event();
