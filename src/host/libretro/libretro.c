@@ -173,6 +173,8 @@ void x_setstatusbar(char *text)        { (void)text; }
 void pause_run(void)                   { }
 void pause_for_screen(void)            { }
 void resume_run(void)                  { }
+void save_configs(void)                { }
+void tracelog_screenshot(char *f)      { (void)f; }
 
 /* serial ports: nothing is attached in the core */
 void init_terminal_serial_port(int port)                    { (void)port; }
