@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: make -f Makefile.libretro -j$(nproc)
+        run: make -k -f Makefile.libretro -j$(nproc)
       - name: Check
         run: |
           ls -l lisaem_libretro.so
@@ -47,7 +47,7 @@ jobs:
             make
             mingw-w64-ucrt-x86_64-gcc
       - name: Build
-        run: make -f Makefile.libretro platform=win -j$(nproc)
+        run: make -k -f Makefile.libretro platform=win -j$(nproc)
       - name: Check
         run: |
           ls -l lisaem_libretro.dll

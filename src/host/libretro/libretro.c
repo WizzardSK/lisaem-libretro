@@ -355,7 +355,7 @@ static int lisa_power_on(void)
    cheat_ram_test = 1;
    macworks4mb = 0;
 
-   floppy_ram[ROMVER] = iorom;
+   floppy_ram[0x18] = iorom;          /* ROMVER in floppy.c */
    floppy_iorom = iorom;
    init_floppy(iorom);
 
