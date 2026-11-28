@@ -54,6 +54,7 @@ static int  have_floppy;
 
 static int  lisa_on;                  /* powered and running */
 static int  reboot_pending;           /* the 68000 code asked for a reboot */
+static int  floppy_pending;           /* the content floppy is still to be inserted */
 static int  frame_count;
 static XTIMER frame_target;
 
@@ -464,12 +465,8 @@ static int lisa_power_on(void)
    contrast = 0;
    presspowerswitch();
 
-   /* after the power key, as LisaEm's deferred insert at cpu68k_clocks < 10 */
-   if (have_floppy)
-   {
-      int r = floppy_insert(floppy_path);
-      if (r) log_msg(RETRO_LOG_WARN, "floppy_insert(%s) returned %d\n", floppy_path, r);
-   }
+   /* the floppy goes in while the boot ROM runs, see retro_run */
+   floppy_pending = have_floppy;
    lisa_on = 1;
    frame_target = cpu68k_clocks;
    return 0;
@@ -825,6 +822,18 @@ void retro_run(void)
       }
 
       if (++frame_count % 6 == 0 && lisa_on) decisecond_clk_tick();   /* COPS 1/10 s clock */
+
+      /* As LisaEm does with a floppy from its command line: insert it while
+         the boot ROM runs (3 to 6 s after power on) and press Apple-2, the
+         ROM's "start up from the floppy" key. */
+      if (floppy_pending && lisa_on && running_lisa_os == LISA_ROM_RUNNING &&
+          cpu68k_clocks > 15000000 && cpu68k_clocks < 30000000)
+      {
+         int r = floppy_insert(floppy_path);
+         floppy_pending = 0;
+         if (r) log_msg(RETRO_LOG_WARN, "floppy_insert(%s) returned %d\n", floppy_path, r);
+         else   apple_2();
+      }
    }
 
    render_video();
