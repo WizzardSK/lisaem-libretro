@@ -458,14 +458,15 @@ static int lisa_power_on(void)
    disable_vidram(); videoramdirty = 32768;
    cpu68k_reset();
 
+   contrast = 0;
+   presspowerswitch();
+
+   /* after the power key, as LisaEm's deferred insert at cpu68k_clocks < 10 */
    if (have_floppy)
    {
       int r = floppy_insert(floppy_path);
       if (r) log_msg(RETRO_LOG_WARN, "floppy_insert(%s) returned %d\n", floppy_path, r);
    }
-
-   contrast = 0;
-   presspowerswitch();
    lisa_on = 1;
    frame_target = cpu68k_clocks;
    return 0;
