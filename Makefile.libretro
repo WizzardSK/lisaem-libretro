@@ -1,5 +1,5 @@
 # LisaEm libretro core
-#   make -f Makefile.libretro [platform=unix|win|osx|android] [DEBUG=1]
+#   make -f Makefile.libretro [platform=unix|win|win64|win32|osx] [DEBUG=1]
 
 TARGET_NAME := lisaem
 
@@ -19,7 +19,8 @@ endif
 CC ?= gcc
 AR ?= ar
 
-ifeq ($(platform),win)
+# win64 / win32 from the libretro buildbot
+ifneq ($(filter win%,$(platform)),)
    TARGET  := $(TARGET_NAME)_libretro.dll
    LDFLAGS += -shared -static-libgcc -Wl,--version-script=src/host/libretro/link.T -Wl,--no-undefined
 else ifeq ($(platform),osx)

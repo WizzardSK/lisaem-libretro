@@ -1,0 +1,91 @@
+# Replays the jobs of .gitlab-ci.yml (the libretro buildbot) on GitHub's
+# runners, as the buildbot's own images are not reachable from here:
+# Ubuntu xenial with gcc 9 for Linux x86_64/i686 (as libretro-build-*-ubuntu
+# :xenial-gcc9), focal for aarch64, mingw-w64 for Windows (the buildbot has
+# MXE), and the macOS runners with clang. Each builds with the template's
+# variables and command: make -f Makefile.libretro, platform from the job.
+name: buildbot preflight
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+            docker: --platform linux/amd64 ubuntu:focal
+          - arch: i686
+            runner: ubuntu-22.04
+            docker: --platform linux/386 i386/ubuntu:focal
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            docker: --platform linux/arm64 ubuntu:focal
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (platform=unix)
+        run: |
+          docker run --rm -v "$PWD":/src -w /src ${{ matrix.docker }} sh -c '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq && apt-get install -y -qq make gcc binutils >/dev/null
+            export platform=unix NUMPROC=$(($(nproc)/5)); [ $NUMPROC -lt 1 ] && NUMPROC=1
+            make -C . -f Makefile.libretro -j$NUMPROC
+            strip --strip-unneeded lisaem_libretro.so
+            ls -l lisaem_libretro.so; objdump -T lisaem_libretro.so | grep -c " retro_"'
+
+  windows:
+    name: windows-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            prefix: x86_64-w64-mingw32
+            platform: win64
+          - arch: i686
+            prefix: i686-w64-mingw32
+            platform: win32
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64
+      - name: Build (platform=${{ matrix.platform }})
+        env:
+          platform: ${{ matrix.platform }}
+          CC: ${{ matrix.prefix }}-gcc
+          AR: ${{ matrix.prefix }}-ar
+        run: |
+          make -C . -f Makefile.libretro -j$(nproc)
+          ${{ matrix.prefix }}-strip --strip-unneeded lisaem_libretro.dll
+          ls -l lisaem_libretro.dll; ${{ matrix.prefix }}-objdump -p lisaem_libretro.dll | grep -E "DLL Name|retro_run"
+
+  macos:
+    name: osx-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-15-intel
+            want: x86_64
+          - arch: arm64
+            runner: macos-15
+            want: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (platform=osx)
+        env:
+          platform: osx
+          CC: clang
+          CXX: clang++
+          MACOSX_DEPLOYMENT_TARGET: "10.9"
+        run: |
+          make -C . -f Makefile.libretro -j$(sysctl -n hw.ncpu)
+          lipo -info lisaem_libretro.dylib | grep ${{ matrix.want }}
+          otool -L lisaem_libretro.dylib
