@@ -290,7 +290,7 @@
 #include <errno.h>
 #include <time.h>
 
-#ifndef __MSVCRT__
+#if !defined(__MSVCRT__) && !defined(__SWITCH__)
 #include <sys/mman.h>
 #endif
 

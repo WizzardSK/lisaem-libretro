@@ -19,6 +19,20 @@ endif
 CC ?= gcc
 AR ?= ar
 
+ifeq ($(platform),libounce)
+   # Switch 2: a shared object turned into an NRO by elf2nro
+   include $(DEVKITPRO)/libounce/switch2_rules
+   CC := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+   TARGET  := $(TARGET_NAME)_libretro_libounce.nro
+   TARGET_ELF := $(TARGET:.nro=.elf)
+   fpic    := $(SWITCH2_SHARED_ARCH)
+   CFLAGS  += $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE
+   # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS
+   # already; given twice, the linker script is an error
+   LDFLAGS += $(if $(findstring switch_shared.specs,$(LDFLAGS)),,-specs=$(SWITCH2_SHARED_SPECS))
+   LDFLAGS += -shared -Wl,-soname,$(TARGET) -Wl,--version-script=$(abspath src/host/libretro/link.T) -Wl,-Bsymbolic
+   LDFLAGS += $(SWITCH2_SHARED_LIBPATHS) $(OVERLAY_LIBPATHS)
+else
 # win64 / win32 from the libretro buildbot
 ifneq ($(filter win%,$(platform)),)
    TARGET  := $(TARGET_NAME)_libretro.dll
@@ -31,6 +45,7 @@ else
    TARGET  := $(TARGET_NAME)_libretro.so
    fpic    := -fPIC
    LDFLAGS += -shared -Wl,--version-script=src/host/libretro/link.T -Wl,--no-undefined -Wl,-Bsymbolic
+endif
 endif
 
 ifeq ($(LISADEBUG),1)
@@ -87,15 +102,23 @@ CFLAGS  += $(fpic) $(INCFLAGS) $(DEFINES) -D__LIBRETRO__ -DNOSOUND \
            -Wno-implicit-function-declaration -Wno-int-conversion \
            -Wno-incompatible-pointer-types
 
+.DEFAULT_GOAL := all
 all: $(TARGET)
 
+ifeq ($(platform),libounce)
+$(TARGET): $(TARGET_ELF)
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@
+$(TARGET_ELF): $(OBJECTS)
+	$(CC) $(fpic) -o $@ $(OBJECTS) $(LDFLAGS) -lm
+else
 $(TARGET): $(OBJECTS)
 	$(CC) -o $@ $(OBJECTS) $(LDFLAGS) -lm
+endif
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJECTS) $(TARGET)
+	rm -f $(OBJECTS) $(TARGET) $(TARGET_ELF)
 
 .PHONY: all clean

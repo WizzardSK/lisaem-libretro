@@ -50,7 +50,7 @@
 #include <vars.h>
 #include <z8530_structs.h>
 
-#ifndef __MSVCRT__
+#if !defined(__MSVCRT__) && !defined(__SWITCH__)
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -202,7 +202,7 @@ uint32 get_baud_rate(unsigned int port);
 void set_baud_rate(int port, uint32 baud);
 
 //::TODO:: find a way to implement a windows version of telnetd and pty/tty
-#ifndef __MSVCRT__
+#if !defined(__MSVCRT__) && !defined(__SWITCH__)
 
 extern char read_serial_port_telnetd(unsigned int port);
 extern void write_serial_port_telnetd(unsigned int port, char c);
@@ -527,7 +527,7 @@ void initialize_scc(int actual)
                               scc_fn[port].write_serial_port=write_serial_port_loopbackplug;
                               scc_fn[port].set_dtr=set_dtr_loopbackplug;
                               scc_fn[port].set_rts=set_rts_loopbackplug;                     break;
-      #ifndef __MSVCRT__
+      #if !defined(__MSVCRT__) && !defined(__SWITCH__)
       case SCC_TELNETD:       scc_fn[port].read_serial_port=read_serial_port_telnetd;
                               scc_fn[port].write_serial_port=write_serial_port_telnetd;
                               scc_fn[port].read_port_if_ready=read_port_if_ready_telnetd;
@@ -1336,7 +1336,7 @@ uint8 lisa_rb_Oxd200_sccz8530(uint32 address)
 
               // need to insert other pollers here for polled I/O
               //poll_telnet_serial_read(port);
-#ifndef __MSVCRT__
+#if !defined(__MSVCRT__) && !defined(__SWITCH__)
               if (serial_b==SCC_TELNETD) read_port_if_ready_telnetd(0);
 //               { int data=poll_telnet_serial_read(0);
 //                 if (data>-1)

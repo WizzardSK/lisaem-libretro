@@ -314,7 +314,9 @@ return codes:
 #include <fcntl.h>
 
 // Windows lacks MMAP, strcasestr functions
-#ifndef __MSVCRT__
+#if defined(__SWITCH__)
+// no mmap: images go through open/read/write, or RAM
+#elif !defined(__MSVCRT__)
 #include <sys/mman.h>
 #include <glob.h>
 #define HAVE_MMAPEDIO

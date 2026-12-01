@@ -535,7 +535,7 @@ int profile_mount(char *filename, ProFileType *P)
 
 
 ALERT_LOG(0,"Attempting to open profile:%s",filename);
-#ifndef __MSVCRT__
+#if !defined(__MSVCRT__) && !defined(__SWITCH__)
  i=dc42_open(&P->DC42,filename,"wb");
 #else
  i=dc42_open(&P->DC42,filename,"wn");            //win32
