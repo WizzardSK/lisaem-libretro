@@ -29,7 +29,7 @@ ifeq ($(platform),libounce)
    CFLAGS  += $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE
    # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS
    # already; given twice, the linker script is an error
-   LDFLAGS += $(if $(findstring switch_shared.specs,$(LDFLAGS)),,-specs=$(SWITCH2_SHARED_SPECS))
+   LDFLAGS := $(LDFLAGS) $(if $(findstring switch_shared.specs,$(LDFLAGS)),,-specs=$(SWITCH2_SHARED_SPECS))
    LDFLAGS += -shared -Wl,-soname,$(TARGET) -Wl,--version-script=$(abspath src/host/libretro/link.T) -Wl,-Bsymbolic
    LDFLAGS += $(SWITCH2_SHARED_LIBPATHS) $(OVERLAY_LIBPATHS)
 else
